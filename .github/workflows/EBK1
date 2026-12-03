@@ -1,0 +1,36 @@
+name: Build EBK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pywebview pyinstaller psutil
+      - name: Prepare libs folder
+        run: |
+          New-Item -ItemType Directory -Force libs | Out-Null
+          Set-Content libs/readme.txt "sensor libraries"
+      - name: Fetch sensor library (optional)
+        continue-on-error: true
+        run: |
+          $pkgs = @(@("LibreHardwareMonitorLib","0.9.4"),@("HidSharp","2.1.0"),@("System.Memory","4.5.5"),@("System.Buffers","4.5.1"),@("System.Runtime.CompilerServices.Unsafe","6.0.0"),@("System.Numerics.Vectors","4.5.0"))
+          foreach ($p in $pkgs) {
+            try {
+              $zip = "$($p[0]).zip"
+              Invoke-WebRequest "https://www.nuget.org/api/v2/package/$($p[0])/$($p[1])" -OutFile $zip
+              Expand-Archive $zip -DestinationPath "tmp_$($p[0])" -Force
+              $d = Get-ChildItem "tmp_$($p[0])/lib" -Directory | Where-Object { $_.Name -like "net4*" } | Sort-Object Name | Select-Object -Last 1
+              if ($d) { Copy-Item "$($d.FullName)/*.dll" libs -Force }
+            } catch { Write-Host "skipped $($p[0])" }
+          }
+          Get-ChildItem libs
+      - run: pyinstaller --noconfirm --onefile --windowed --uac-admin --name EBK --add-data "index.html;." --add-data "libs;libs" ebk_app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EBK-exe
+          path: dist/EBK.exe
